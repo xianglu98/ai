@@ -1,0 +1,283 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Department {
+  id        Int       @id @default(autoincrement())
+  name      String
+  parentId  Int?
+  sort      Int       @default(0)
+  code      String?
+  parent    Department? @relation("DeptTree", fields: [parentId], references: [id])
+  children  Department[] @relation("DeptTree")
+  users     User[]
+  createdAt DateTime  @default(now())
+}
+
+model User {
+  id            Int       @id @default(autoincrement())
+  username      String    @unique
+  password      String
+  name          String
+  phone         String?
+  email         String?
+  avatar        String?
+  title         String?
+  role          String    @default("OPERATOR")  // ADMIN / AUDITOR / OPERATOR / EXTERNAL
+  deptId        Int?
+  dept          Department? @relation(fields: [deptId], references: [id])
+  externalType  String?   // OUTSOURCE / CUSTOMER / PARTNER
+  expireAt      DateTime? // 临时账号过期时间
+  status        String    @default("ACTIVE")  // ACTIVE / DISABLED
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  sentMessages       Message[]
+  groupMemberships   GroupMember[]
+  sentSms           SmsRecord[]
+  auditLogs         AuditLog[]
+  externalSessions  ExternalSession[] @relation("SessionOwner")
+  transferredFrom   ExternalSession[] @relation("SessionFrom")
+  transferredTo     ExternalSession[] @relation("SessionTo")
+  fileAssets        FileAsset[]
+  approvals         FileApproval[]  @relation("ApprovalApplicant")
+  approvalReviewer  FileApproval[]  @relation("ApprovalReviewer")
+  whitelist         Whitelist[]
+  ownedContacts     Contact[]
+  ownedGroups       Group[]
+  callsAsCaller     CallRecord[] @relation("CallCaller")
+  callsAsCallee     CallRecord[] @relation("CallCallee")
+  ownedMeetings     Meeting[]    @relation("MeetingOwner")
+  meetingParticipations MeetingParticipant[]
+}
+
+model Contact {
+  id          Int      @id @default(autoincrement())
+  name        String
+  phone       String
+  email       String?
+  company     String?
+  type        String   @default("CUSTOMER") // CUSTOMER / PARTNER / OTHER
+  ownerUserId Int?
+  owner       User?    @relation(fields: [ownerUserId], references: [id])
+  remark      String?
+  createdAt   DateTime @default(now())
+}
+
+model Whitelist {
+  id        Int     @id @default(autoincrement())
+  userId    Int
+  user      User    @relation(fields: [userId], references: [id])
+  phone     String
+  remark    String?
+  createdAt DateTime @default(now())
+
+  @@unique([userId, phone])
+}
+
+model Group {
+  id          Int      @id @default(autoincrement())
+  name        String
+  type        String   @default("PROJECT") // DEPARTMENT / PROJECT / EXTERNAL
+  ownerId     Int?
+  owner       User?    @relation(fields: [ownerId], references: [id])
+  avatar      String?
+  announce    String?
+  noForward   Boolean  @default(false)
+  memberCount Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  members     GroupMember[]
+  messages    Message[]
+}
+
+model GroupMember {
+  id        Int      @id @default(autoincrement())
+  groupId   Int
+  userId    Int
+  role      String   @default("MEMBER") // OWNER / ADMIN / MEMBER
+  joinedAt  DateTime @default(now())
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id])
+  @@unique([groupId, userId])
+}
+
+model Message {
+  id           Int      @id @default(autoincrement())
+  groupId      Int
+  group        Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  senderId     Int
+  sender       User     @relation(fields: [senderId], references: [id])
+  type         String   @default("TEXT") // TEXT / IMAGE / FILE / VOICE / SYSTEM
+  content      String
+  filePath     String?
+  fileName     String?
+  fileSize     Int?
+  burnAfterRead Boolean @default(false)
+  noForward    Boolean  @default(false)
+  watermarked  Boolean  @default(false)
+  recalled     Boolean  @default(false)
+  readBy       String   @default("[]") // JSON数组
+  createdAt    DateTime @default(now())
+  archivedAt   DateTime @default(now())
+
+  @@index([groupId, createdAt])
+  @@index([content])
+}
+
+model ExternalSession {
+  id           Int      @id @default(autoincrement())
+  contactName  String
+  contactPhone String
+  ownerUserId  Int
+  owner        User     @relation("SessionOwner", fields: [ownerUserId], references: [id])
+  fromUserId   Int?     // 移交前原属
+  fromUser     User?    @relation("SessionFrom", fields: [fromUserId], references: [id])
+  toUserId     Int?     // 移交后新属
+  toUser       User?    @relation("SessionTo", fields: [toUserId], references: [id])
+  status       String   @default("ACTIVE") // ACTIVE / TRANSFERRED / CLOSED
+  remark       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model SmsRecord {
+  id         Int      @id @default(autoincrement())
+  senderId   Int
+  sender     User     @relation(fields: [senderId], references: [id])
+  receiver   String
+  content    String
+  signName   String   @default("【政企通讯】")
+  status     String   @default("SENT") // SENT / FAILED
+  createdAt  DateTime @default(now())
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String   // LOGIN / LOGOUT / SEND_MSG / RECALL_MSG / DOWNLOAD_FILE / SEND_SMS / CREATE_GROUP / ...
+  target     String?
+  detail     String?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model SensitiveWord {
+  id        Int      @id @default(autoincrement())
+  word      String   @unique
+  level     String   @default("WARN") // BLOCK / WARN
+  category  String?  // POLITICS / SECRET / OTHER
+  createdAt DateTime @default(now())
+}
+
+model FileAsset {
+  id           Int      @id @default(autoincrement())
+  fileName     String
+  filePath     String
+  fileSize     Int
+  fileType     String
+  uploaderId   Int
+  uploader     User     @relation(fields: [uploaderId], references: [id])
+  watermark    Boolean  @default(false)
+  watermarkText String?
+  createdAt    DateTime @default(now())
+  approvals    FileApproval[]
+}
+
+model FileApproval {
+  id           Int      @id @default(autoincrement())
+  fileId       Int
+  file         FileAsset @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  applicantId  Int
+  applicant    User     @relation("ApprovalApplicant", fields: [applicantId], references: [id])
+  reviewerId   Int?
+  reviewer     User?    @relation("ApprovalReviewer", fields: [reviewerId], references: [id])
+  status       String   @default("PENDING") // PENDING / APPROVED / REJECTED
+  reason       String?
+  reviewComment String?
+  createdAt    DateTime @default(now())
+  reviewedAt   DateTime?
+}
+
+// ===== 通话记录 (模块3: 融合语音通讯) =====
+model CallRecord {
+  id            Int       @id @default(autoincrement())
+  callerId      Int
+  caller        User      @relation("CallCaller", fields: [callerId], references: [id])
+  calleeId      Int?
+  callee        User?     @relation("CallCallee", fields: [calleeId], references: [id])
+  // 类型: INTERNAL(内线) OUTBOUND(外呼客户) INBOUND(来电进线) CONFERENCE(语音会议)
+  type          String    @default("INTERNAL")
+  // 状态: RINGING / ANSWERED / MISSED / REJECTED / ENDED / FAILED
+  status        String    @default("RINGING")
+  // 外呼/来电的外部号码
+  externalPhone String?
+  // 来电进线分配的坐席
+  agentId       Int?
+  // 录音文件路径
+  recordingPath String?
+  recordingName String?
+  // 通话时长(秒)
+  duration      Int       @default(0)
+  startedAt     DateTime  @default(now())
+  answeredAt    DateTime?
+  endedAt       DateTime?
+
+  @@index([callerId])
+  @@index([calleeId])
+  @@index([type])
+  @@index([startedAt])
+}
+
+// ===== 会议 (模块5: 会议与远程协作) =====
+model Meeting {
+  id               Int      @id @default(autoincrement())
+  topic            String
+  meetingNo        String   @unique
+  password         String?
+  ownerId          Int
+  owner            User     @relation("MeetingOwner", fields: [ownerId], references: [id])
+  scheduledAt      DateTime
+  duration         Int      @default(60)  // 预计时长(分钟)
+  // 状态: SCHEDULED / ONGOING / ENDED
+  status           String   @default("SCHEDULED")
+  recordingEnabled Boolean  @default(false)
+  allowExternal    Boolean  @default(false)
+  // 视频会议默认开启
+  enableVideo      Boolean  @default(true)
+  // 会议号对应的 Socket 房间已建立
+  roomCreated      Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  startedAt        DateTime?
+  endedAt          DateTime?
+
+  participants     MeetingParticipant[]
+
+  @@index([ownerId])
+  @@index([status])
+  @@index([scheduledAt])
+}
+
+model MeetingParticipant {
+  id         Int       @id @default(autoincrement())
+  meetingId  Int
+  meeting    Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id])
+  joinedAt   DateTime  @default(now())
+  leftAt     DateTime?
+
+  @@unique([meetingId, userId])
+  @@index([meetingId])
+}
+

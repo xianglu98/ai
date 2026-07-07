@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+*.log
+.DS_Store
+packages/server/prisma/*.db
+packages/server/prisma/*.db-journal
+packages/server/uploads/*
+!packages/server/uploads/.gitkeep
+coverage/
+.vite/
